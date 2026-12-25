@@ -26,6 +26,12 @@ int ftp_config(ftp_env *e,const char *path) {
         size_t len=strlen(line); if(len && line[len-1]=='\r')line[--len]=0;
         if(!len || *line=='#')continue;
         char *v=strchr(line,'='); if(!v)return -1; *v++=0;
+        if(!strcmp(line,"security")) {
+            if(seen&4U)return -1;
+            seen|=4U;
+            if(strcmp(v,"ftp")&&strcmp(v,"ftps"))return -1;
+            e->ftps=!strcmp(v,"ftps");continue;
+        }
         int user=!strcmp(line,"username"); if(!user && strcmp(line,"password"))continue;
         unsigned bit=user?1U:2U; if(seen&bit)return -1;seen|=bit;
         size_t k=strlen(v);

@@ -13,3 +13,10 @@ src/busy.{c,h}: card writer detection adapted here, including an additional
 check for Android DCIM mount aliases. Our FTP
 protocol, media traversal and process supervisor are separate implementations.
 AGPL-3.0-or-later; full text in LICENSE. Upstream NOTICE is preserved in NOTICE.
+
+Mbed TLS 3.6.8, by The Mbed TLS Contributors; official release source
+https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-3.6.8
+Vendored include/ and library/ are unchanged; select the Apache-2.0 option of
+its Apache-2.0 OR GPL-2.0-or-later dual licensing (full upstream text in
+vendor/mbedtls/LICENSE.mbedtls, also bundled under assets/LICENSE.mbedtls).
+TLS compile-time options in src/ftp_mbedtls_config.h are original to this mod.

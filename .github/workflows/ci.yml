@@ -22,7 +22,10 @@ jobs:
           ref: 57ef715e70c4164219f8d8586d0cfdfe9a431e14
           path: platform
           persist-credentials: false
-      - name: Real passive FTP clients; concurrent downloads and interruption
+      - name: Verify pinned TLS sources
+        working-directory: mod/vendor/mbedtls
+        run: sha256sum --quiet -c SHA256SUMS
+      - name: Real FTP and FTPS clients; parallel downloads and interruption
         working-directory: mod
         run: CC=clang TG_SDK="$GITHUB_WORKSPACE/platform" ./tests/check.sh
       - name: ASan and UBSan

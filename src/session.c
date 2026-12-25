@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* Each worker owns exactly one control connection and at most one passive transfer. */
 #include "ftp.h"
+#include "tls.h"
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <dirent.h>
@@ -23,23 +24,17 @@
 
 typedef struct {
     ftp_env env;
-    int ctl, pasv, user, auth, failures, dead;
+    int pasv, user, auth, failures, dead, pbsz, prot;
+    ftp_io ctl;
+    ftp_tls tls;
     struct in_addr peer;
     char cwd[FTP_PATH];
     off_t rest;
 } session;
 
 static void reset_passive(session *s) { if(s->pasv>=0)close(s->pasv); s->pasv=-1; }
-static int send_all(int fd,const void *buf,size_t n) {
-    const char *b=buf;
-    while(n) { ssize_t wrote=send(fd,b,n,0);
-        if(wrote<0 && errno==EINTR) continue;
-        if(wrote<=0) return 0;
-        b+=wrote; n-=(size_t)wrote;
-    } return 1;
-}
 static void reply(session *s,const char *msg) {
-    if(!send_all(s->ctl,msg,strlen(msg)) || !send_all(s->ctl,"\r\n",2)) s->dead=1;
+    if(!ftp_io_write(&s->ctl,msg,strlen(msg)) || !ftp_io_write(&s->ctl,"\r\n",2)) s->dead=1;
 }
 static void replyf(session *s,const char *fmt,...) {
     char b[2048]; va_list va; va_start(va,fmt); int n=vsnprintf(b,sizeof b,fmt,va); va_end(va);
@@ -66,7 +61,7 @@ static void passive(session *s,int extended) {
     if(extended) replyf(s,"229 Entering Extended Passive Mode (|||%d|).",p);
     else {uint32_t x=ntohl(a.sin_addr.s_addr); replyf(s,"227 Entering Passive Mode (%u,%u,%u,%u,%d,%d).",x>>24,(x>>16)&255,(x>>8)&255,x&255,p>>8,p&255);}
 }
-static int data_socket(session *s) {
+static int data_socket(session *s,ftp_io *io) {
     if(s->pasv<0){reply(s,"425 Use PASV or EPSV first.");return -1;}
     reply(s,"150 Opening data connection.");
     struct pollfd p={.fd=s->pasv,.events=POLLIN}; struct sockaddr_in a={0}; socklen_t len=sizeof a;
@@ -75,6 +70,10 @@ static int data_socket(session *s) {
     if(fd<0 || a.sin_family!=AF_INET || a.sin_addr.s_addr!=s->peer.s_addr || !timeouts(fd)) {
         if(fd>=0)close(fd);
         reply(s,"425 No matching data connection.");return -1;
+    }
+    io->fd=fd;
+    if(s->env.ftps && ftp_tls_begin(&s->tls,io,1)) {
+        close(fd);reply(s,"425 FTPS requires the authenticated control TLS session.");return -1;
     }
     return fd;
 }
@@ -86,7 +85,7 @@ static int same_file(const struct stat *a,const struct stat *b) {
         a->st_mtim.tv_sec==b->st_mtim.tv_sec && a->st_mtim.tv_nsec==b->st_mtim.tv_nsec;
 #endif
 }
-static int copy_movie(int fd,int data,const struct stat *at,off_t pos) {
+static int copy_movie(int fd,ftp_io *data,const struct stat *at,off_t pos) {
     if(lseek(fd,pos,SEEK_SET)!=pos) return 0;
     unsigned char buf[64*1024]; struct stat now;
     while(pos<at->st_size) {
@@ -94,7 +93,7 @@ static int copy_movie(int fd,int data,const struct stat *at,off_t pos) {
         if(fstat(fd,&now) || !same_file(at,&now))return 0;
         ssize_t got=read(fd,buf,n);
         if(got<0 && errno==EINTR)continue;
-        if(got<=0 || !send_all(data,buf,(size_t)got))return 0;
+        if(got<=0 || !ftp_io_write(data,buf,(size_t)got))return 0;
         pos+=got;
     }
     return !fstat(fd,&now) && same_file(at,&now);
@@ -112,7 +111,7 @@ static int entry(char *out,size_t n,const char *name,const struct stat *st,int f
     if(dir) return snprintf(out,n,"type=dir;modify=%s;perm=el; %s\r\n",date,name);
     return snprintf(out,n,"type=file;size=%lld;modify=%s;perm=r; %s\r\n",(long long)st->st_size,date,name);
 }
-static int list_dir(int fd,int data,int form,dev_t dev) {
+static int list_dir(int fd,ftp_io *data,int form,dev_t dev) {
     DIR *d=fdopendir(fd);
     if(!d){close(fd);return 0;}
     int ok=1;unsigned count=0;
@@ -124,7 +123,7 @@ static int list_dir(int fd,int data,int form,dev_t dev) {
         struct stat st; if(fstatat(dirfd(d),name,&st,AT_SYMLINK_NOFOLLOW) || st.st_dev!=dev)continue;
         if(!S_ISDIR(st.st_mode) && !(S_ISREG(st.st_mode) && st.st_nlink==1 && ftp_movie(name))) continue;
         char line[1024]; int n=entry(line,sizeof line,name,&st,form);
-        if(n<0 || (size_t)n>=sizeof line || !send_all(data,line,(size_t)n)){ok=0;break;}
+        if(n<0 || (size_t)n>=sizeof line || !ftp_io_write(data,line,(size_t)n)){ok=0;break;}
     }
     closedir(d);return ok;
 }
@@ -140,21 +139,41 @@ static void transfer(session *s,const char *cmd,const char *arg) {
         if(fd>=0)close(fd);
         reset_passive(s);reply(s,"550 Not available.");return;
     }
-    int data=data_socket(s); if(data<0){close(fd);return;}
+    ftp_io data={0}; if(data_socket(s,&data)<0){close(fd);return;}
     int ok;
-    if(retr){ok=copy_movie(fd,data,&st,pos);close(fd);}
-    else ok=list_dir(fd,data,!strcmp(cmd,"NLST")?0:!strcmp(cmd,"LIST")?1:2,st.st_dev);
-    close(data); reply(s,ok?"226 Transfer complete.":"426 Transfer interrupted.");
+    if(retr){ok=copy_movie(fd,&data,&st,pos);close(fd);}
+    else ok=list_dir(fd,&data,!strcmp(cmd,"NLST")?0:!strcmp(cmd,"LIST")?1:2,st.st_dev);
+    if(!ftp_io_finish(&data,ok))ok=0; reply(s,ok?"226 Transfer complete.":"426 Transfer interrupted.");
 }
 static void dispatch(session *s,char *line) {
     char *arg=strchr(line,' '); if(arg)*arg++=0;else arg=line+strlen(line);
     for(char *p=line;*p;p++) *p=(char)toupper((unsigned char)*p);
 #define IS(x) (!strcmp(line,x))
     if(IS("QUIT")){reply(s,"221 Goodbye.");s->dead=1;return;}
-    if(IS("FEAT")){reply(s,"211-Features:\r\n EPSV\r\n PASV\r\n REST STREAM\r\n SIZE\r\n MDTM\r\n MLST type*;size*;modify*;perm*;\r\n UTF8\r\n211 End");return;}
+    if(IS("FEAT")){
+        reply(s,s->env.ftps?"211-Features:\r\n AUTH TLS\r\n PBSZ\r\n PROT\r\n EPSV\r\n PASV\r\n REST STREAM\r\n SIZE\r\n MDTM\r\n MLST type*;size*;modify*;perm*;\r\n UTF8\r\n211 End":"211-Features:\r\n EPSV\r\n PASV\r\n REST STREAM\r\n SIZE\r\n MDTM\r\n MLST type*;size*;modify*;perm*;\r\n UTF8\r\n211 End");return;
+    }
     if(IS("SYST")){reply(s,"215 UNIX Type: L8");return;}
     if(IS("NOOP")){reply(s,"200 OK.");return;}
-    if(IS("AUTH")||IS("PBSZ")||IS("PROT")){reply(s,"502 TLS unavailable; trusted LAN only.");return;}
+    if(IS("AUTH")){
+        if(!s->env.ftps){reply(s,"502 TLS unavailable; trusted LAN only.");return;}
+        if(s->ctl.secure || strcasecmp(arg,"TLS")){reply(s,"534 Explicit AUTH TLS only.");return;}
+        reply(s,"234 Proceed with TLS.");
+        if(s->dead || ftp_tls_begin(&s->tls,&s->ctl,0))s->dead=1;
+        return;
+    }
+    if(s->env.ftps && !s->ctl.secure){reply(s,"534 TLS required before login.");return;}
+    if(IS("CCC")){reply(s,"534 Clear control channel is not supported.");return;}
+    if(IS("PBSZ")) {
+        if(s->ctl.secure && !strcmp(arg,"0")){s->pbsz=1;reply(s,"200 PBSZ=0.");}
+        else reply(s,"503 TLS and PBSZ 0 required.");
+        return;
+    }
+    if(IS("PROT")) {
+        if(s->ctl.secure && s->pbsz && !strcasecmp(arg,"P")){s->prot=1;reply(s,"200 Data protection required.");}
+        else reply(s,"534 PROT P required; no clear data.");
+        return;
+    }
     if(IS("USER")){reset_passive(s);s->auth=0;s->rest=0;strcpy(s->cwd,"/");s->user=!strcmp(arg,s->env.user);reply(s,"331 Password required.");return;}
     if(IS("PASS")) {
         s->auth=s->user && ftp_password(arg,s->env.password); s->user=0;
@@ -163,6 +182,7 @@ static void dispatch(session *s,char *line) {
         return;
     }
     if(!s->auth){reply(s,"530 Log in first.");return;}
+    if(s->env.ftps && !s->prot && (IS("PASV")||IS("EPSV")||IS("RETR")||IS("LIST")||IS("MLSD")||IS("NLST"))){reply(s,"534 PBSZ 0 and PROT P required.");return;}
     if(IS("EPSV")||IS("PASV")) {
         if(*arg && !(IS("EPSV") && !strcmp(arg,"1"))){reply(s,"522 IPv4 passive only.");return;}
         passive(s,IS("EPSV"));return;
@@ -197,14 +217,16 @@ static void dispatch(session *s,char *line) {
 #undef IS
 }
 void ftp_session(const ftp_env *env,int ctl,struct in_addr peer) {
-    session s={.env=*env,.ctl=ctl,.pasv=-1,.peer=peer,.cwd="/"};
+    session s={.env=*env,.ctl={.fd=ctl},.pasv=-1,.peer=peer,.cwd="/"};
     alarm(FTP_SESSION_SEC);if(!timeouts(ctl))return;
     int one=1;(void)setsockopt(ctl,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one);
-    FILE *in=fdopen(ctl,"r");if(!in){close(ctl);return;}
-    reply(&s,"220 TinkerGlass recordings. Read-only FTP.");
+    if(env->ftps && ftp_tls_init(&s.tls,env->identity_tls)){
+        reply(&s,"421 FTPS initialization failed.");ftp_tls_free(&s.tls);return;
+    }
+    reply(&s,env->ftps?"220 TinkerGlass recordings. Explicit FTPS required.":"220 TinkerGlass recordings. Read-only FTP.");
     for(unsigned commands=0;commands<2000 && !s.dead;commands++) {
         char line[1024];size_t n=0;int c;
-        while((c=fgetc(in))!=EOF && c!='\n') {
+        while((c=ftp_io_getc(&s.ctl))!=EOF && c!='\n') {
             if(n+1>=sizeof line || c==0 || (c<32 && c!='\r') || c==127){s.dead=1;break;}
             line[n++]=(char)c;
         }
@@ -213,5 +235,5 @@ void ftp_session(const ftp_env *env,int ctl,struct in_addr peer) {
         line[n]=0;if(strchr(line,'\r'))break;
         dispatch(&s,line);
     }
-    reset_passive(&s);fclose(in);
+    reset_passive(&s);ftp_io_finish(&s.ctl,1);if(env->ftps)ftp_tls_free(&s.tls);
 }

@@ -1,11 +1,11 @@
 {
   "$schema": "https://tinkerglass.org/contract/mod.schema.json",
   "schema": 3,
-  "id": "szkocot_ftp",
+  "id": "ftp",
   "name": "Recordings FTP",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "summary": "Download finished SD videos over Wi-Fi using a passive FTP client.",
-  "description": "Manual, read-only download server for the Network mod. Copy finished MP4/MOV recordings in parallel, resume interrupted downloads, and pause while card writers are detected. Plaintext FTP; trusted private Wi-Fi only.",
+  "description": "Manual, read-only download server for the Network mod. Copy finished MP4/MOV recordings in parallel, resume interrupted downloads, and pause while card writers are detected. Choose plain FTP or explicit FTPS with encrypted control and data.",
   "authors": [
     {
       "name": "Szymon Kocot",
@@ -23,7 +23,7 @@
     "network": ">=0.3.0 <1.0.0"
   },
   "capabilities": [
-    "List and read finished MP4/MOV files inside the removable card's DCIM over passive FTP on TCP 47821; no anonymous login or writes.",
+    "List and read finished MP4/MOV files inside the removable card DCIM on TCP 47821; plain FTP or explicit FTPS with TLS-required control and data; no writes or anonymous login.",
     "Inspect process file descriptors to suspend downloads on card activity; stop on Network or card identity loss.",
     "Standalone process with no DJI hooks, boot actions, firmware or system settings changes."
   ],
@@ -31,11 +31,18 @@
     "bins": {
       "tgftp": {
         "src": [
-          "src/*.c"
+          "src/*.c",
+          "vendor/mbedtls/library/*.c"
         ],
         "cflags": [
           "-D_GNU_SOURCE",
-          "-D_FILE_OFFSET_BITS=64"
+          "-D_FILE_OFFSET_BITS=64",
+          "-DMBEDTLS_CONFIG_FILE=\"ftp_mbedtls_config.h\""
+        ],
+        "include": [
+          "src",
+          "vendor/mbedtls/include",
+          "vendor/mbedtls/library"
         ]
       }
     }
@@ -50,7 +57,7 @@
       ],
       "priority": 281,
       "kind": "toggle",
-      "state": "szkocot_ftp/ftp.state"
+      "state": "ftp/ftp.state"
     }
   ],
   "home": {
@@ -59,7 +66,13 @@
     "idle": "Off",
     "hint": "Enable Network, then switch FTP on",
     "card": true,
-    "footer": "FTP"
+    "footer": "FTP",
+    "logs": [
+      {
+        "label": "FTPS fingerprint",
+        "file": "ftps-certificate.log"
+      }
+    ]
   },
   "page": {
     "status": true
@@ -80,12 +93,23 @@
       "label": "FTP password",
       "default": "tinkerglass",
       "secret": true,
-      "help": "Change the known default! 8–95 printable ASCII characters without spaces. Plain FTP: use trusted Wi-Fi only. Applies at next start. For speed, consider a protected 5 GHz Network hotspot where supported."
+      "help": "Change the known default! 8–95 printable ASCII characters without spaces. Plain FTP is not encrypted. Applies at next start."
+    },
+    "security": {
+      "type": "enum",
+      "label": "Connection security",
+      "default": "ftp",
+      "options": [
+        "ftp",
+        "ftps"
+      ],
+      "help": "FTPS encrypts both connections; verify the certificate fingerprint via trusted USB. Uses passive TLS session reuse; applies on next start."
     }
   },
   "assets": [
     "NOTICE",
     "LICENSE",
-    "THIRD-PARTY-NOTICES"
+    "THIRD-PARTY-NOTICES",
+    "vendor/mbedtls/LICENSE.mbedtls"
   ]
 }

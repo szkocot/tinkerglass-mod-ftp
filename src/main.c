@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 /* No hooks or autonomous start. The supervisor never waits for a client's I/O. */
 #include "ftp.h"
+#include "tls.h"
 #include "tg_status.h"
 #include <arpa/inet.h>
 #include <errno.h>
@@ -39,9 +40,9 @@ static void reap(pid_t jobs[FTP_SESSIONS], int end) {
 static int publish(const ftp_env *e,const char *path,const char *self,int busy) {
     char ip[INET_ADDRSTRLEN], buf[512];
     if(!inet_ntop(AF_INET,&e->addr,ip,sizeof ip)) return -1;
-    snprintf(buf,sizeof buf,"%stone=%s\nvalue=%s\ndetail=ftp://%s:%d | %s\nshort=%s\ntag=FTP\n",
-        self,busy?"amber":"green",busy?"Paused: card busy":"Ready",ip,e->port,
-        !strcmp(e->password,"tinkerglass")?"Change default password!":"Trusted LAN only",busy?"Paused":"On");
+    snprintf(buf,sizeof buf,"%stone=%s\nvalue=%s\ndetail=%s://%s:%d | %s\nshort=%s\ntag=%s\n",
+        self,busy?"amber":"green",busy?"Paused: card busy":"Ready",e->ftps?"ftps":"ftp",ip,e->port,
+        !strcmp(e->password,"tinkerglass")?"Change default password!":"Trusted LAN only",busy?"Paused":"On",e->ftps?"FTPS":"FTP");
     return tg_status_store(path,buf);
 }
 static int inactive(const char *path,const char *reason) {
@@ -54,7 +55,7 @@ static int fname(char out[480],const char *run,const char *name) {
 static void reject(int c,const char *msg) { (void)send(c,msg,strlen(msg),MSG_DONTWAIT); close(c); }
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--version")) {
-        puts("TinkerGlass FTP 0.1.0 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
+        puts("TinkerGlass FTP 0.2.0 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
     }
     if(argc!=2 || (strcmp(argv[1],"run") && strcmp(argv[1],"toggle"))) {
         fputs("usage: tgftp {run|toggle|--version}\n",stderr); return 2;
@@ -87,6 +88,13 @@ int main(int argc,char **argv) {
     if(!ftp_link(&e)) return inactive(status,"Enable Network on a private IPv4 Wi-Fi link first");
     if((e.root=ftp_root(e.card,&e.identity))<0) return inactive(status,"Insert a mounted SD card with a DCIM directory");
     if(ftp_config(&e,getenv("TG_CONFIG_FILE")))return inactive(status,"Invalid FTP settings; check username and password");
+    ftp_identity tls_id;
+    if(e.ftps){
+        if(ftp_identity_load(&tls_id,getenv("TG_DATA_DIR"),run)){
+            ftp_identity_free(&tls_id);return inactive(status,"FTPS identity unavailable or unsafe; no plaintext fallback");
+        }
+        e.identity_tls=&tls_id;
+    }
     int server=ftp_listen(e.addr,e.port,FTP_SESSIONS);
     if(server<0) return inactive(status,"Cannot listen on the Network address and FTP port");
     tg_status_self(self,sizeof self);
@@ -132,6 +140,6 @@ int main(int argc,char **argv) {
         if(child<0){reject(c,"421 No worker available.\r\n");continue;}
         jobs[slot]=child; close(c);
     }
-    close(server);reap(jobs,1);close(e.root);
+    close(server);reap(jobs,1);close(e.root);if(e.ftps)ftp_identity_free(&tls_id);
     unlink(status);unlink(state);unlink(marker);close(lk); return failed;
 }
