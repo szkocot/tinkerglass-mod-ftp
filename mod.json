@@ -1,59 +1,91 @@
 {
   "$schema": "https://tinkerglass.org/contract/mod.schema.json",
   "schema": 3,
-  "platforms": {
-    "zv902": "1.0.1600"
-  },
-  "sdk": "^1.0.0",
-  "id": "template",
-  "name": "Template",
-  "version": "1.0.2",
-  "summary": "Starting point for new mods: a setting, a libc hook, a menu entry and a row on Home.",
-  "description": "A minimal standalone tinkerglass mod showing how to read settings, interpose a libc call inside dji_glasses, register a More-menu callback, and publish live status to the goggles' Home screen and mod page.",
+  "id": "szkocot_ftp",
+  "name": "Recordings FTP",
+  "version": "0.1.0",
+  "summary": "Download finished SD videos over Wi-Fi using a passive FTP client.",
+  "description": "Manual, read-only download server for the Network mod. Copy finished MP4/MOV recordings in parallel, resume interrupted downloads, and pause while card writers are detected. Plaintext FTP; trusted private Wi-Fi only.",
   "authors": [
     {
-      "name": "tinkerglass",
-      "github": "https://github.com/tinkerglass-org"
+      "name": "Szymon Kocot",
+      "github": "https://github.com/szkocot"
     }
   ],
   "license": "AGPL-3.0-or-later",
   "maturity": "alpha",
   "default": false,
+  "sdk": "^1.1.0",
+  "platforms": {
+    "zv902": "1.0.1600"
+  },
   "requires": {
-    "core.menu": "^1.0.0"
+    "network": ">=0.3.0 <1.0.0"
   },
   "capabilities": [
-    "interposes open() in dji_glasses to log UI bitmap opens when enabled",
-    "adds a Template entry to the More menu and a live status row on Home"
+    "List and read finished MP4/MOV files inside the removable card's DCIM over passive FTP on TCP 47821; no anonymous login or writes.",
+    "Inspect process file descriptors to suspend downloads on card activity; stop on Network or card identity loss.",
+    "Standalone process with no DJI hooks, boot actions, firmware or system settings changes."
   ],
   "build": {
-    "preload": {
-      "src": [
-        "template.c"
+    "bins": {
+      "tgftp": {
+        "src": [
+          "src/*.c"
+        ],
+        "cflags": [
+          "-D_GNU_SOURCE",
+          "-D_FILE_OFFSET_BITS=64"
+        ]
+      }
+    }
+  },
+  "menu": [
+    {
+      "label": "Recordings FTP",
+      "subtitle": "Finished videos over Wi-Fi (Network on first)",
+      "run": "tgftp",
+      "args": [
+        "toggle"
       ],
-      "cflags": [
-        "-U_FORTIFY_SOURCE"
-      ]
+      "priority": 281,
+      "kind": "toggle",
+      "state": "szkocot_ftp/ftp.state"
     }
-  },
-  "config": {
-    "watch_opens": {
-      "type": "bool",
-      "label": "Log opens of UI pictures",
-      "default": false,
-      "help": "Write a debug log line whenever the stock UI opens an extern_bitmap file."
-    }
-  },
+  ],
   "home": {
-    "glyph": "settings",
-    "idle": "Not loaded",
-    "hint": "Start it from the web app"
+    "order": 46,
+    "glyph": "devices",
+    "idle": "Off",
+    "hint": "Enable Network, then switch FTP on",
+    "card": true,
+    "footer": "FTP"
   },
   "page": {
     "status": true
   },
   "links": {
-    "source": "https://github.com/tinkerglass-org/tinkerglass-mod-template",
-    "issues": "https://github.com/tinkerglass-org/tinkerglass-mod-template/issues"
-  }
+    "source": "https://github.com/szkocot/tinkerglass-mod-ftp",
+    "issues": "https://github.com/szkocot/tinkerglass-mod-ftp/issues"
+  },
+  "config": {
+    "username": {
+      "type": "string",
+      "label": "FTP username",
+      "default": "tinkerglass",
+      "help": "1–32 ASCII letters, digits, dot, dash or underscore. Applies at next start."
+    },
+    "password": {
+      "type": "string",
+      "label": "FTP password",
+      "default": "tinkerglass",
+      "secret": true,
+      "help": "Change the known default! 8–95 printable ASCII characters without spaces. Plain FTP: use trusted Wi-Fi only. Applies at next start. For speed, consider a protected 5 GHz Network hotspot where supported."
+    }
+  },
+  "assets": [
+    "NOTICE",
+    "LICENSE",
+    "THIRD-PARTY-NOTICES"
+  ]
 }

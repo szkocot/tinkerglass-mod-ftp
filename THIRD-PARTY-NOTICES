@@ -1,7 +1,15 @@
-This mod (template.c, mod.json) contains no third-party code, fonts or assets.
+TinkerGlass mod template (tinkerglass-org/tinkerglass-mod-template, commit
+13322b291d40a971898de18e4b93b494adf8f935), used for the manifest, notices and
+CI base. https://github.com/tinkerglass-org/tinkerglass-mod-template
+The build uses TinkerGlass SDK headers (tg_status.h, tg_contract.h):
+https://github.com/tinkerglass-org/tinkerglass/tree/57ef715e70c4164219f8d8586d0cfdfe9a431e14
+AGPL-3.0-or-later; full text in LICENSE. See NOTICE for the original notices
+including the required attribution: toolya — https://toolya.dev.
 
-It is built against the tinkerglass mod SDK headers (tg.h, tg_status.h), which are
-part of tinkerglass (AGPL-3.0-or-later; see NOTICE and LICENSE).
-
-If you add third-party code, fonts or assets to a mod made from this template,
-list each one here with its version, source and full license text.
+AirDrop by Quintin (Quintin-Online/tinkerglass-mod-airdrop), commit
+c8e02bd732b36289a1d35aea824f4b8175415cb3:
+https://github.com/Quintin-Online/tinkerglass-mod-airdrop/tree/c8e02bd732b36289a1d35aea824f4b8175415cb3
+src/busy.{c,h}: card writer detection adapted here, including an additional
+check for Android DCIM mount aliases. Our FTP
+protocol, media traversal and process supervisor are separate implementations.
+AGPL-3.0-or-later; full text in LICENSE. Upstream NOTICE is preserved in NOTICE.
