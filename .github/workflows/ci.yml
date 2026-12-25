@@ -59,3 +59,6 @@ jobs:
       id-token: write
       attestations: write
     uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@57ef715e70c4164219f8d8586d0cfdfe9a431e14
+    with:
+      # Publishing on GitHub alone; announce to the mod proxy only when explicitly requested.
+      mod-proxy: ''
