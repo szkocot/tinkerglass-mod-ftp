@@ -55,7 +55,7 @@ static int fname(char out[480],const char *run,const char *name) {
 static void reject(int c,const char *msg) { (void)send(c,msg,strlen(msg),MSG_DONTWAIT); close(c); }
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--version")) {
-        puts("TinkerGlass FTP 0.2.0 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
+        puts("TinkerGlass FTP 0.2.1 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
     }
     if(argc!=2 || (strcmp(argv[1],"run") && strcmp(argv[1],"toggle"))) {
         fputs("usage: tgftp {run|toggle|--version}\n",stderr); return 2;

@@ -25,5 +25,28 @@ interop, data-session-binding, sanitizer and Android package test. Preserve
 existing device identities and test client trust before migrating. Do not
 ship or call this version maintained after 3.6 goes out of support.
 
-To verify the pinned tree from this directory: shasum -a 256 -c SHA256SUMS
-(or sha256sum -c SHA256SUMS on Linux).
+## Independent verification
+
+A checksum manifest stored alongside the vendored sources checks local consistency
+only, not provenance. To establish the latter, download the **official release
+asset** above (not GitHub's automatically generated source archive). Its hash
+must match the official release checksum file. From the repository root:
+
+```sh
+archive="$(mktemp)"
+curl -fSL --max-time 120 --proto '=https' --proto-redir '=https' \
+  -o "$archive" https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
+python3 tests/verify_mbedtls.py "$archive"
+```
+
+This independently pins the upstream archive's SHA-256, reads it without
+extracting files, and checks the exact file/directory sets and contents of
+`include/`, `library/` and `LICENSE.mbedtls` (the renamed upstream `LICENSE`).
+It rejects modified, missing and additional files or directories and symlinks.
+Only the project-managed `UPSTREAM.md` and `SHA256SUMS` are excluded from that
+comparison. Expected result for 3.6.8: **277 vendored files match exactly**.
+The verifier has its own regression suite (`python3 tests/test_verify_mbedtls.py`).
+CI runs both this comparison and the local checksum check, including on each
+release tag before the publishing job is permitted to run. The separate
+local-consistency check remains available from this directory:
+`shasum -a 256 -c SHA256SUMS` (`sha256sum -c SHA256SUMS` on Linux).

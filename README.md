@@ -1,6 +1,6 @@
 # Recordings FTP for TinkerGlass
 
-Download finished videos from a DJI Goggles 3 SD card using FileZilla, Cyberduck or another passive FTP client. Version 0.2.0 adds optional explicit FTPS; FTP remains the default. Up to **four parallel file downloads plus a browsing connection**; interrupted downloads can resume. It never uploads, deletes or renames a video. **Alpha: v0.1.0 plain FTP worked on the owner’s Goggles 3 (about 10 MB/s on their 87 Mb/s 5 GHz link); the owner confirmed v0.2.0 FTPS works on their Goggles 3. Broader FTPS hardware tests (performance, parallel transfers and recording interruption) remain pending.**
+Download finished videos from a DJI Goggles 3 SD card using FileZilla, Cyberduck or another passive FTP client. Version 0.2.0 added optional explicit FTPS; FTP remains the default. Version 0.2.1 adds independent TLS source verification and stronger CI release checks, with no FTP/FTPS or credential-setting behavior changes. Up to **four parallel file downloads plus a browsing connection**; interrupted downloads can resume. It never uploads, deletes or renames a video. **Alpha: v0.1.0 plain FTP worked on the owner’s Goggles 3 (about 10 MB/s on their 87 Mb/s 5 GHz link); the owner confirmed v0.2.0 FTPS works on their Goggles 3. Broader FTPS hardware tests (performance, parallel transfers and recording interruption) remain pending.**
 
 **Upgrading from v0.1.0:** the mod ID changed from `szkocot_ftp` to **`ftp`**. TinkerGlass treats them as separate mods. Turn the old one off and deselect/remove it from the temporary install plan; keep Network and other mods. Do not select both (they share TCP port 47821). Set credentials again on the new mod; no old settings/data are automatically copied or deleted.
 
@@ -58,6 +58,48 @@ cp "$TG_SDK/out/tinkerglass-mod.zip" dist/
 python3 tests/verify_bundle.py dist/tinkerglass-mod.zip
 ```
 The host test binary uses a temporary card, synthetic Network and process state, and loopback; **none of these overrides is compiled into the Android package**. Automated verification uses independent Python ftplib/FTP_TLS sessions (PASV), curl over FTP and explicit FTPS (EPSV), resume, TLS data-session binding and downgrade rejection, certificate identity, custody of the virtual root, lifecycle interruption, credential settings and hash comparisons. The owner confirmed an initial physical FTPS connection; broader client compatibility, recording interruption and performance on goggles still need hardware verification.
+
+### Verify a GitHub release
+The release ZIP is built and its provenance attested by the pinned shared
+TinkerGlass `mod-release.yml` workflow. To verify the GitHub artifact attestation
+for a release, use an up-to-date `gh` CLI and a checkout at its tag:
+
+```sh
+TAG=v0.2.1
+REPO=szkocot/tinkerglass-mod-ftp
+COMMIT="$(git rev-list -n1 "$TAG")"
+CHECK="$(mktemp -d)"
+gh release download "$TAG" -R "$REPO" --pattern tinkerglass-mod.zip --dir "$CHECK/release"
+gh attestation verify "$CHECK/release/tinkerglass-mod.zip" -R "$REPO" \
+  --signer-workflow tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml \
+  --source-ref "refs/tags/$TAG" --source-digest "$COMMIT"
+python3 tests/verify_bundle.py "$CHECK/release/tinkerglass-mod.zip"
+```
+
+The local package check must run with the source checkout at `$TAG`. For an
+additional independent-build comparison, download the `hardware-test-zip`
+artifact from the successful **test-and-package** job for the exact same
+`COMMIT` (CI artifacts expire after 30 days). Set `RUN_ID` to that workflow run's
+ID from the Actions page and check the commit before comparing:
+
+```sh
+gh run view "$RUN_ID" -R "$REPO" --json headSha,conclusion
+# Confirm headSha equals COMMIT and conclusion is success.
+gh run download "$RUN_ID" -R "$REPO" --name hardware-test-zip --dir "$CHECK/ci"
+cmp "$CHECK/release/tinkerglass-mod.zip" "$CHECK/ci/tinkerglass-mod.zip"
+```
+
+This was verified for v0.2.0 at commit
+`fd1f1ee279df1ade538d2f0c48ea3814429277bd`: the [independent CI artifact](https://github.com/szkocot/tinkerglass-mod-ftp/actions/runs/51826484290)
+and the [published release](https://github.com/szkocot/tinkerglass-mod-ftp/releases/tag/v0.2.0)
+were byte-identical (ZIP SHA-256
+`9323ead7a5ab2ae3a40b3a862612093a150b3ebf1224d25cb656976fad3e16d3`;
+ARM64 `tgftp` SHA-256
+`5e4fda9bc6d9143877f9b0d10dd19bcb20df91bcef699e8d8b37e17cefdd7b55`), and the
+release's GitHub artifact attestation verified against that tag and source commit.
+This comparison and the GitHub provenance attestation are not a disassembly,
+proof of reproducibility across arbitrary compilers, hardware test or marketplace
+attestation. Marketplace approval is separate and controlled by the maintainers.
 
 ### TLS dependency policy
 See [vendor provenance and update plan](vendor/mbedtls/UPSTREAM.md). Mbed TLS 3.6.8 is the latest published 3.6 LTS at implementation time; the branch’s support ends **28 March 2027**. Before then migrate to a supported branch (evaluate 4.1 LTS plus TF-PSA-Crypto, repeat all host and NDK checks); do not regard this pinned TLS version as indefinitely supported. Review upstream security advisories immediately upon release.
