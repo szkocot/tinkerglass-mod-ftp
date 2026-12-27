@@ -3,7 +3,7 @@
   "schema": 3,
   "id": "ftp",
   "name": "Recordings FTP",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "summary": "Download finished SD videos over Wi-Fi using a passive FTP client.",
   "description": "Manual, read-only download server for the Network mod. Copy finished MP4/MOV recordings in parallel, resume interrupted downloads, and pause while card writers are detected. Choose plain FTP or explicit FTPS with encrypted control and data.",
   "authors": [
@@ -93,7 +93,13 @@
       "label": "FTP password",
       "default": "tinkerglass",
       "secret": true,
-      "help": "Change the known default! 8–95 printable ASCII characters without spaces. Plain FTP is not encrypted. Applies at next start."
+      "help": "Use a unique password or explicitly opt in to the known default. 8–95 printable ASCII characters without spaces. Plain FTP is not encrypted. Applies at next start."
+    },
+    "allow_default_password": {
+      "type": "bool",
+      "label": "Allow default password",
+      "default": false,
+      "help": "On: accept the public default password on a trusted isolated network. Anyone on that network may download videos. Applies at next start."
     },
     "security": {
       "type": "enum",

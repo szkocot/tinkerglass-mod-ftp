@@ -1,5 +1,5 @@
 """Exercise the actual foreground service against a synthetic card/network. No DJI hardware."""
-import ftplib, hashlib, io, os, pathlib, socket, ssl, subprocess, sys, tempfile, time, unittest
+import errno, ftplib, hashlib, io, os, pathlib, socket, ssl, subprocess, sys, tempfile, time, unittest
 from concurrent.futures import ThreadPoolExecutor
 
 BIN = sys.argv.pop()
@@ -44,6 +44,7 @@ class FTP(unittest.TestCase):
                         FTP_TEST_CARD=str(self.card), FTP_TEST_PROC=str(self.proc), FTP_TEST_PORT=str(self.port), TG_DATA_DIR=str(self.data))
         self.config=home/'ftp.conf'; self.env['TG_CONFIG_FILE']=str(self.config)
         self.user=self.pw='tinkerglass'
+        self.config.write_text('allow_default_password=1\n')
         self.tls=False
         self.start()
     def up(self):
@@ -73,9 +74,75 @@ class FTP(unittest.TestCase):
         return context
     def tls_start(self):
         self.end(self.sp)
-        self.config.write_text('security=ftps\n')
+        self.config.write_text('security=ftps\nallow_default_password=1\n')
         self.tls=True
         self.start()
+    def assert_start_refused(self, config, reason, *, no_config_env=False):
+        if config is None:
+            self.config.unlink(missing_ok=True)
+        else:
+            self.config.write_text(config)
+        env = self.env.copy()
+        if no_config_env:
+            del env['TG_CONFIG_FILE']
+        sp = subprocess.Popen([BIN,'toggle'],env=env,stderr=subprocess.PIPE,text=True)
+        try:
+            wait(lambda: sp.poll() is not None or (self.run/'ftp.state').exists(), 'no startup result')
+            self.assertEqual(sp.poll(),1,'server did not refuse startup')
+            _,err = sp.communicate(timeout=4)
+            self.assertFalse((self.run/'ftp.state').exists())
+            status = (self.run/'status').read_text()
+            self.assertIn('short=Off',status)
+            self.assertIn(reason,status)
+            self.assertNotIn(self.pw,status+err)
+            with self.assertRaises(OSError):
+                socket.create_connection(('127.0.0.1',self.port),timeout=1).close()
+            self.assertFalse((self.data/'ftps-identity.pem').exists())
+        finally:
+            self.end(sp)
+            sp.stderr.close()
+    def test_default_password_requires_consent_for_missing_or_old_config(self):
+        self.end(self.sp)
+        for config in (None, '', 'username=tinkerglass\npassword=tinkerglass\n',
+                       'username=pilot\npassword=tinkerglass\n', 'security=ftps\n'):
+            with self.subTest(config=config):
+                self.assert_start_refused(config,'Allow default password')
+        self.assert_start_refused(None,'Allow default password',no_config_env=True)
+    def test_default_password_denied_for_explicit_false(self):
+        self.end(self.sp)
+        for mode in ('ftp','ftps'):
+            with self.subTest(mode=mode):
+                self.assert_start_refused(f'security={mode}\nallow_default_password=0\n','Allow default password')
+    def test_malformed_consent_fails_closed(self):
+        self.end(self.sp)
+        for value in ('','true','on','-1','2','01','1 ','1\nallow_default_password=1','0\nallow_default_password=1'):
+            with self.subTest(value=value):
+                self.assert_start_refused('allow_default_password='+value+'\n','Invalid FTP settings')
+    def test_consent_persists_until_revoked_at_next_start(self):
+        for _ in range(2):
+            self.client().quit()
+            self.end(self.sp)
+            self.start()
+        self.assertIn('Change default password!',(self.run/'status').read_text())
+        self.config.write_text('allow_default_password=0\n')
+        self.client().quit()  # as with other settings, not a live change
+        self.end(self.sp)
+        self.assert_start_refused('allow_default_password=0\n','Allow default password')
+    def test_existing_custom_password_migration_without_consent(self):
+        self.end(self.sp)
+        self.pw='custom.p4ss!'
+        for mode in ('ftp','ftps'):
+            with self.subTest(mode=mode):
+                self.tls=mode=='ftps'
+                self.config.write_text(f'username={self.user}\npassword={self.pw}\nsecurity={mode}\n')
+                self.start()
+                self.assertNotIn(self.pw,(self.run/'status').read_text())
+                self.client().quit()
+                f=self.client(False)
+                with self.assertRaises(ftplib.error_perm):
+                    f.login(self.user,'tinkerglass')
+                f.close()
+                self.end(self.sp)
     def test_explicit_ftps_requires_authenticated_encrypted_control_and_data(self):
         self.tls_start()
         self.assertIn('short=On',(self.run/'status').read_text())
@@ -120,7 +187,11 @@ class FTP(unittest.TestCase):
         host,port=f.makepasv()
         with socket.create_connection((host,port),timeout=4) as raw:
             f.putcmd('RETR /100MEDIA/DJI_0001.MOV'); f.getresp()
-            raw.sendall(b'not a TLS handshake\n'); raw.shutdown(socket.SHUT_WR)
+            try:
+                raw.sendall(b'not a TLS handshake\n'); raw.shutdown(socket.SHUT_WR)
+            except OSError as exc:
+                # The server may reject invalid TLS before shutdown reaches the socket.
+                if exc.errno not in (errno.ENOTCONN,errno.ECONNRESET,errno.EPIPE): raise
             try: response=raw.recv(4096)
             except ConnectionResetError: response=b""
             self.assertNotIn(self.payload[:32],response)

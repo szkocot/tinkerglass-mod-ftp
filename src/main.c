@@ -55,7 +55,7 @@ static int fname(char out[480],const char *run,const char *name) {
 static void reject(int c,const char *msg) { (void)send(c,msg,strlen(msg),MSG_DONTWAIT); close(c); }
 int main(int argc,char **argv) {
     if(argc==2 && !strcmp(argv[1],"--version")) {
-        puts("TinkerGlass FTP 0.2.1 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
+        puts("TinkerGlass FTP 0.2.2 | AGPL-3.0-or-later | toolya — https://toolya.dev"); return 0;
     }
     if(argc!=2 || (strcmp(argv[1],"run") && strcmp(argv[1],"toggle"))) {
         fputs("usage: tgftp {run|toggle|--version}\n",stderr); return 2;
@@ -87,7 +87,9 @@ int main(int argc,char **argv) {
     if(snprintf(e.network,sizeof e.network,"%s/network/network.state",base)>=(int)sizeof e.network) return 2;
     if(!ftp_link(&e)) return inactive(status,"Enable Network on a private IPv4 Wi-Fi link first");
     if((e.root=ftp_root(e.card,&e.identity))<0) return inactive(status,"Insert a mounted SD card with a DCIM directory");
-    if(ftp_config(&e,getenv("TG_CONFIG_FILE")))return inactive(status,"Invalid FTP settings; check username and password");
+    if(ftp_config(&e,getenv("TG_CONFIG_FILE")))return inactive(status,"Invalid FTP settings; check credentials, security and consent");
+    if(!e.allow_default_password && !strcmp(e.password,"tinkerglass"))
+        return inactive(status,"Change FTP password or enable Allow default password");
     ftp_identity tls_id;
     if(e.ftps){
         if(ftp_identity_load(&tls_id,getenv("TG_DATA_DIR"),run)){

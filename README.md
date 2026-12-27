@@ -1,17 +1,19 @@
 # Recordings FTP for TinkerGlass
 
-Download finished videos from a DJI Goggles 3 SD card using FileZilla, Cyberduck or another passive FTP client. Version 0.2.0 added optional explicit FTPS; FTP remains the default. Version 0.2.1 adds independent TLS source verification and stronger CI release checks, with no FTP/FTPS or credential-setting behavior changes. Up to **four parallel file downloads plus a browsing connection**; interrupted downloads can resume. It never uploads, deletes or renames a video. **Alpha: v0.1.0 plain FTP worked on the owner’s Goggles 3 (about 10 MB/s on their 87 Mb/s 5 GHz link); the owner confirmed v0.2.0 FTPS works on their Goggles 3. Broader FTPS hardware tests (performance, parallel transfers and recording interruption) remain pending.**
+Download finished videos from a DJI Goggles 3 SD card using FileZilla, Cyberduck or another passive FTP client. Version 0.2.0 added optional explicit FTPS; FTP remains the default. Version 0.2.1 added independent TLS source verification. Version 0.2.2 requires explicit consent once to keep using the publicly known default password and independently verifies the published ZIP in CI. Up to **four parallel file downloads plus a browsing connection**; interrupted downloads can resume. It never uploads, deletes or renames a video. **Alpha: v0.1.0 plain FTP worked on the owner’s Goggles 3 (about 10 MB/s on their 87 Mb/s 5 GHz link); the owner confirmed v0.2.0 FTPS works on their Goggles 3. Broader FTPS hardware tests (performance, parallel transfers and recording interruption) remain pending.**
 
 **Upgrading from v0.1.0:** the mod ID changed from `szkocot_ftp` to **`ftp`**. TinkerGlass treats them as separate mods. Turn the old one off and deselect/remove it from the temporary install plan; keep Network and other mods. Do not select both (they share TCP port 47821). Set credentials again on the new mod; no old settings/data are automatically copied or deleted.
+
+**Upgrading from v0.2.0/v0.2.1:** your existing FTP username, password and FTP/FTPS selection are preserved. If the password is still the known default, the server refuses to start until you change the password or explicitly enable **Allow default password** in the mod settings and apply the change. The setting is initially off; missing or invalid values never authorize the default. Consent is saved in the mod settings, not requested at every start. Turn it off again to revoke consent on the next start. A custom password needs no opt-in.
 
 ### Connect
 1. Land, stop recording and leave the goggles powered. This alpha targets **Goggles 3 / zv902, firmware 01.00.1600**. It requires the [Network mod](https://github.com/tinkerglass-org/tinkerglass-mod-network) 0.3.x or newer (below 1.0).
 2. Start Network manually and join the same private Wi-Fi. A protected **5 GHz hotspot** near your computer is a good starting point where supported and permitted; Network's own hotspot password is separate from the FTP password. The default hotspot password works unchanged. No router port forwarding.
-3. In the FTP mod settings, optionally change **FTP username** and **FTP password**. Choose **Connection security → ftp** (default), or **ftps** to require TLS. The password field is masked. Both default to **`tinkerglass`**. Settings take effect **the next time you turn FTP on**. Open the goggles' **More → tinkerglass → Mods → Recordings FTP** toggle. The status card shows the address and port, not your credentials.
+3. In the FTP mod settings, optionally change **FTP username** and **FTP password**. Choose **Connection security → ftp** (default), or **ftps** to require TLS. The password field is masked. Both default to **`tinkerglass`**. Set a unique password (recommended) or deliberately turn on **Allow default password** and apply the settings if you accept the risk. The server will stay off otherwise, even if you changed just the username or selected FTPS. Settings take effect **the next time you turn FTP on**. Open the goggles' **More → tinkerglass → Mods → Recordings FTP** toggle. The status card shows the address and port, not your credentials.
 4. In **FileZilla → Site Manager**, select **FTP**, **Only use plain FTP** (for ftp mode) or **Require explicit FTP over TLS** (for ftps mode), **Normal** logon, the IP from the goggles and port **47821**. Under **Transfer Settings**, select **Passive**. Downloads are regular files in the virtual root (the card's `DCIM`).
 5. In **Settings → Transfers**, start with **2** simultaneous transfers; try **4** for a queue of larger videos. Keep a fifth connection available for browsing; if throughput falls or the UI becomes sluggish, reduce to **1**. On a partial local download, reconnect and choose **Resume** rather than overwrite. Switch **Recordings FTP** off when done.
 
-**Privacy:** plain FTP encrypts neither the login nor your recordings. FTPS encrypts both but still requires verifying the goggles’ certificate before trusting it. Both defaults are publicly known: on a shared network another person may download the videos. Use only a trusted, isolated network. You can keep the hotspot default if you choose; changing both the Wi-Fi and FTP passwords to separate, non-reused ones is safer. Never use your personal account password. No anonymous access, internet mode, implicit FTPS, SFTP, or active FTP. Usernames: 1–32 ASCII letters/digits or `._-` (not `anonymous` or `ftp`). Passwords: 8–95 printable ASCII characters without spaces. A malformed setting disables the listener rather than reverting silently.
+**Privacy:** plain FTP encrypts neither the login nor your recordings. FTPS encrypts both but still requires verifying the goggles’ certificate before trusting it. Both defaults are publicly known: FTPS encryption does not prevent someone who knows your password from logging in. The opt-in is a risk acknowledgement, not additional access control. On a shared network another person may download the videos. Use only a trusted, isolated network. You can keep the hotspot default if you choose; changing both the Wi-Fi and FTP passwords to separate, non-reused ones is safer. Never use your personal account password. No anonymous access, internet mode, implicit FTPS, SFTP, or active FTP. Usernames: 1–32 ASCII letters/digits or `._-` (not `anonymous` or `ftp`). Passwords: 8–95 printable ASCII characters without spaces. A malformed setting disables the listener rather than reverting silently.
 
 ### Optional explicit FTPS
 * Set **Connection security → ftps**, then stop/start the mod. Use the same IP, port **47821** and credentials. Select **Require explicit FTP over TLS** in FileZilla (not SFTP, not implicit FTPS; never allow fallback to plain FTP).
@@ -41,13 +43,15 @@ In a compatible TinkerGlass app that permits local/untrusted mods, use **Add Mod
 Test one small plain FTP download first, then repeat in FTPS mode with a new certificate trust check via USB. Compare the downloaded SHA-256 with the same clip read via a card reader. Then test four queued videos, recovery via Resume, Network off, and pause on a fresh bench recording **using only disposable footage**. Confirm the new DVR recording is playable and the goggles remain responsive; write down device/firmware, Network mod version, Wi-Fi band, client, file sizes and observed MB/s. If anything is unexpected, terminate the trial rather than retrying persistently.
 
 ### Reproduce without goggles
-Install Node ≥24, pnpm 12.23.0, a C compiler, Python 3, curl, and an Android NDK (locally tested: 30.0.16248370, arm64 API 28 target). From this repo:
+Install Node ≥24, pnpm 12.23.0, Clang, Python 3, curl, and an Android NDK (locally tested: 30.0.16248370, arm64 API 28 target). From this repo:
 ```sh
 MOD="$PWD"
 git clone https://github.com/tinkerglass-org/tinkerglass.git ../tg-ftp-sdk
 git -C ../tg-ftp-sdk checkout 57ef715e70c4164219f8d8586d0cfdfe9a431e14
 export TG_SDK="$(cd ../tg-ftp-sdk && pwd)"
 (cd "$TG_SDK" && pnpm install --frozen-lockfile)
+node tests/test_config_contract.mjs "$TG_SDK"
+python3 tests/test_verify_release.py
 TG_SDK="$TG_SDK" ./tests/check.sh
 SANITIZE=1 ./tests/check.sh
 FTP_BENCH_MIB=128 ./tests/check.sh  # 4 files; creates about 512 MiB of temporary synthetic recordings
@@ -57,46 +61,61 @@ mkdir -p dist
 cp "$TG_SDK/out/tinkerglass-mod.zip" dist/
 python3 tests/verify_bundle.py dist/tinkerglass-mod.zip
 ```
-The host test binary uses a temporary card, synthetic Network and process state, and loopback; **none of these overrides is compiled into the Android package**. Automated verification uses independent Python ftplib/FTP_TLS sessions (PASV), curl over FTP and explicit FTPS (EPSV), resume, TLS data-session binding and downgrade rejection, certificate identity, custody of the virtual root, lifecycle interruption, credential settings and hash comparisons. The owner confirmed an initial physical FTPS connection; broader client compatibility, recording interruption and performance on goggles still need hardware verification.
+The host test binary uses a temporary card, synthetic Network and process state, and loopback; **none of these overrides is compiled into the Android package**. Automated verification uses independent Python ftplib/FTP_TLS sessions (PASV), curl over FTP and explicit FTPS (EPSV), resume, TLS data-session binding and downgrade rejection, certificate identity, custody of the virtual root, lifecycle interruption, credential settings (including absent, false, malformed, duplicate, approved and revoked default-password consent), custom-password migration and hash comparisons. The owner confirmed an initial physical FTPS connection; broader client compatibility, recording interruption and performance on goggles still need hardware verification.
 
 ### Verify a GitHub release
 The release ZIP is built and its provenance attested by the pinned shared
-TinkerGlass `mod-release.yml` workflow. To verify the GitHub artifact attestation
-for a release, use an up-to-date `gh` CLI and a checkout at its tag:
+TinkerGlass `mod-release.yml` workflow. Starting with v0.2.2, the read-only
+**verify-published-release** job waits for both the independent
+**test-and-package** job and the release publisher. It downloads the actual
+published asset and the independent build artifact from the exact tag-push run,
+requires byte equality, checks the package against the source, then verifies
+its signed GitHub provenance against the exact repository, tag, source commit,
+signer workflow and signer commit (GitHub-hosted runner required). A mismatch
+fails the workflow; do not use a release without a successful verification job.
+Publication necessarily precedes this last check, so a failed run can leave a
+published but unverified asset. The Actions run's summary and
+`release-verification` artifact record the result and both ZIP and ARM64
+binary SHA-256 digests.
+
+You can independently repeat the same policy with an up-to-date `gh` CLI and
+a source checkout at the release tag. The original build artifact expires
+after 30 days; signed provenance can still be checked after expiry.
 
 ```sh
-TAG=v0.2.1
+TAG=v0.2.2
 REPO=szkocot/tinkerglass-mod-ftp
-COMMIT="$(git rev-list -n1 "$TAG")"
-CHECK="$(mktemp -d)"
-gh release download "$TAG" -R "$REPO" --pattern tinkerglass-mod.zip --dir "$CHECK/release"
-gh attestation verify "$CHECK/release/tinkerglass-mod.zip" -R "$REPO" \
-  --signer-workflow tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml \
-  --source-ref "refs/tags/$TAG" --source-digest "$COMMIT"
-python3 tests/verify_bundle.py "$CHECK/release/tinkerglass-mod.zip"
+git checkout --detach "$TAG"
+COMMIT="$(git rev-parse HEAD)"
+RUN_ID=123456789  # Replace with the actual tag-push run ID from Actions.
+python3 tests/verify_release.py --repo "$REPO" --tag "$TAG" --commit "$COMMIT" \
+  --run-id "$RUN_ID" --evidence /tmp/ftp-release-verification.md
 ```
 
-The local package check must run with the source checkout at `$TAG`. For an
-additional independent-build comparison, download the `hardware-test-zip`
-artifact from the successful **test-and-package** job for the exact same
-`COMMIT` (CI artifacts expire after 30 days). Set `RUN_ID` to that workflow run's
-ID from the Actions page and check the commit before comparing:
+For attestations alone (e.g. after build artifact expiration):
 
 ```sh
-gh run view "$RUN_ID" -R "$REPO" --json headSha,conclusion
-# Confirm headSha equals COMMIT and conclusion is success.
-gh run download "$RUN_ID" -R "$REPO" --name hardware-test-zip --dir "$CHECK/ci"
-cmp "$CHECK/release/tinkerglass-mod.zip" "$CHECK/ci/tinkerglass-mod.zip"
+CHECK="$(mktemp -d)"
+gh release download "$TAG" -R "$REPO" --pattern tinkerglass-mod.zip --dir "$CHECK"
+gh attestation verify "$CHECK/tinkerglass-mod.zip" -R "$REPO" \
+  --signer-workflow tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml \
+  --signer-digest 57ef715e70c4164219f8d8586d0cfdfe9a431e14 \
+  --source-ref "refs/tags/$TAG" --source-digest "$COMMIT" --deny-self-hosted-runners
+python3 tests/verify_bundle.py "$CHECK/tinkerglass-mod.zip"
 ```
 
-This was verified for v0.2.0 at commit
-`fd1f1ee279df1ade538d2f0c48ea3814429277bd`: the [independent CI artifact](https://github.com/szkocot/tinkerglass-mod-ftp/actions/runs/51826484290)
-and the [published release](https://github.com/szkocot/tinkerglass-mod-ftp/releases/tag/v0.2.0)
-were byte-identical (ZIP SHA-256
-`9323ead7a5ab2ae3a40b3a862612093a150b3ebf1224d25cb656976fad3e16d3`;
+This comparison and provenance verification were performed independently for
+[v0.2.1](https://github.com/szkocot/tinkerglass-mod-ftp/releases/tag/v0.2.1)
+at commit `c3f2ec1afded3d1e45ae7962a1a88aa1eebbad36`:
+the [independent CI artifact](https://github.com/szkocot/tinkerglass-mod-ftp/actions/runs/52131928197)
+and published ZIP were byte-identical (ZIP SHA-256
+`f54e0f395b07b353c3fce5a93e5e35ab33acee3a7b03c2d1fee450c057d02b8e`;
 ARM64 `tgftp` SHA-256
-`5e4fda9bc6d9143877f9b0d10dd19bcb20df91bcef699e8d8b37e17cefdd7b55`), and the
-release's GitHub artifact attestation verified against that tag and source commit.
+`4e7c539724839b3010578fc505123cda387b8525fcba24be7f3cd5ac8d0bbad1`).
+The [v0.2.0 release](https://github.com/szkocot/tinkerglass-mod-ftp/releases/tag/v0.2.0)
+was similarly verified against its [independent CI artifact](https://github.com/szkocot/tinkerglass-mod-ftp/actions/runs/51826484290).
+Neither older release was changed.
+
 This comparison and the GitHub provenance attestation are not a disassembly,
 proof of reproducibility across arbitrary compilers, hardware test or marketplace
 attestation. Marketplace approval is separate and controlled by the maintainers.

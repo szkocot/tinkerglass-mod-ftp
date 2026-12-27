@@ -11,6 +11,7 @@
  * inherit the manifest defaults. Present-but-invalid values fail closed. */
 int ftp_config(ftp_env *e,const char *path) {
     strcpy(e->user,"tinkerglass"); strcpy(e->password,"tinkerglass");
+    e->allow_default_password=0;
     if(!path || !*path) return 0;
     int fd=open(path,O_RDONLY|O_NONBLOCK|O_NOFOLLOW|O_CLOEXEC);
     if(fd<0) return errno==ENOENT?0:-1;
@@ -26,6 +27,14 @@ int ftp_config(ftp_env *e,const char *path) {
         size_t len=strlen(line); if(len && line[len-1]=='\r')line[--len]=0;
         if(!len || *line=='#')continue;
         char *v=strchr(line,'='); if(!v)return -1; *v++=0;
+        /* The platform stores bool settings as 0/1. Only a single, exact
+         * affirmative value grants consent; missing is false. */
+        if(!strcmp(line,"allow_default_password")) {
+            if(seen&8U)return -1;
+            seen|=8U;
+            if(strcmp(v,"0")&&strcmp(v,"1"))return -1;
+            e->allow_default_password=!strcmp(v,"1");continue;
+        }
         if(!strcmp(line,"security")) {
             if(seen&4U)return -1;
             seen|=4U;

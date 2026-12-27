@@ -11,7 +11,7 @@ enum { FTP_PORT = 47821, FTP_PATH = 768, FTP_DEPTH = 6, FTP_SESSIONS = 5,
 typedef struct {
     const char *card, *proc;
     char network[512];
-    int root, port, ftps;
+    int root, port, ftps, allow_default_password;
     struct ftp_identity *identity_tls;
     struct in_addr addr, mask;
     long holder;
